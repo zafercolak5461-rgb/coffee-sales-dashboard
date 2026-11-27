@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Brew &amp; Co. | Sales Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --line:#e5e7eb;
+    --brand:#6b4226; --brand2:#c08552; --accent:#2563eb;
+    --c1:#6b4226; --c2:#c08552; --c3:#2a9d8f; --c4:#e9c46a; --c5:#264653; --c6:#e76f51;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{background:linear-gradient(90deg,var(--brand),var(--brand2));color:#fff;padding:18px 28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  header h1{margin:0;font-size:22px;font-weight:600}
+  header .sub{font-size:13px;opacity:.85}
+  .status{font-size:12px;opacity:.9;display:flex;align-items:center;gap:10px}
+  .status button{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.4);color:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px}
+  .status button:hover{background:rgba(255,255,255,.3)}
+  main{max-width:1300px;margin:0 auto;padding:20px}
+  .filters{background:var(--card);border-radius:10px;padding:14px 18px;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .filters label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:4px}
+  .filters select,.filters input{padding:7px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;color:var(--text);background:#fff;min-width:150px}
+  .filters .reset{padding:8px 14px;border:none;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:18px 0}
+  .kpi{background:var(--card);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(0,0,0,.06);border-left:4px solid var(--brand2)}
+  .kpi .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+  .kpi .value{font-size:26px;font-weight:700;margin-top:6px}
+  .kpi .hint{font-size:12px;color:var(--muted);margin-top:4px}
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+  .card{background:var(--card);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(0,0,0,.06);min-width:0}
+  .card h3{margin:0 0 12px;font-size:15px;font-weight:600}
+  .span-8{grid-column:span 8}.span-4{grid-column:span 4}.span-6{grid-column:span 6}.span-12{grid-column:span 12}
+  .chart-box{position:relative;height:280px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase}
+  td.num,th.num{text-align:right}
+  .table-wrap{overflow-x:auto}
+  .overlay{position:fixed;inset:0;background:rgba(244,246,249,.9);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:10;font-size:15px}
+  .spinner{width:38px;height:38px;border:4px solid var(--line);border-top-color:var(--brand2);border-radius:50%;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .error{color:#b91c1c;max-width:520px;text-align:center}
+  footer{text-align:center;font-size:12px;color:var(--muted);padding:20px}
+  @media (max-width:900px){.span-8,.span-4,.span-6{grid-column:span 12}}
+</style>
+</head>
+<body>
+
+<div class="overlay" id="overlay"><div class="spinner"></div><div id="overlayText">Loading live data from Google Sheets…</div></div>
+
+<header>
+  <div>
+    <h1>☕ Brew &amp; Co. | Sales Dashboard</h1>
+    <div class="sub">3 branches · live data from Google Sheets</div>
+  </div>
+  <div class="status">
+    <span id="lastUpdated">-</span>
+    <button id="refreshBtn" title="Reload data from the sheet">⟳ Refresh</button>
+  </div>
+</header>
+
+<main>
+  <section class="filters">
+    <label>Branch
+      <select id="fBranch"><option value="">All branches</option></select>
+    </label>
+    <label>Category
+      <select id="fCategory"><option value="">All categories</option></select>
+    </label>
+    <label>From
+      <input type="date" id="fFrom">
+    </label>
+    <label>To
+      <input type="date" id="fTo">
+    </label>
+    <button class="reset" id="resetBtn">Reset filters</button>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="label">Total revenue</div><div class="value" id="kRevenue">-</div><div class="hint" id="kRevenueHint"></div></div>
+    <div class="kpi"><div class="label">Orders</div><div class="value" id="kOrders">-</div><div class="hint" id="kOrdersHint"></div></div>
+    <div class="kpi"><div class="label">Avg. order value</div><div class="value" id="kAov">-</div><div class="hint">revenue ÷ orders</div></div>
+    <div class="kpi"><div class="label">Items sold</div><div class="value" id="kItems">-</div><div class="hint" id="kItemsHint"></div></div>
+    <div class="kpi"><div class="label">Best seller</div><div class="value" id="kTop" style="font-size:20px">-</div><div class="hint" id="kTopHint"></div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card span-8"><h3>Monthly revenue by branch</h3><div class="chart-box"><canvas id="chMonthly"></canvas></div></div>
+    <div class="card span-4"><h3>Revenue share by branch</h3><div class="chart-box"><canvas id="chBranch"></canvas></div></div>
+    <div class="card span-6"><h3>Top products by revenue</h3><div class="chart-box"><canvas id="chProducts"></canvas></div></div>
+    <div class="card span-6"><h3>Orders by hour of day</h3><div class="chart-box"><canvas id="chHours"></canvas></div></div>
+    <div class="card span-4"><h3>Payment methods</h3><div class="chart-box"><canvas id="chPayment"></canvas></div></div>
+    <div class="card span-8"><h3>Revenue by category &amp; month</h3><div class="chart-box"><canvas id="chCategory"></canvas></div></div>
+    <div class="card span-12">
+      <h3>Latest orders</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Order ID</th><th>Date</th><th>Branch</th><th>Product</th><th>Category</th><th class="num">Qty</th><th class="num">Total</th><th>Payment</th></tr></thead>
+          <tbody id="tblBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>Demo project with sample data · Built with Google Sheets + HTML/JavaScript + Chart.js</footer>
+
+<script>
+// ===== Settings =====
+const SHEET_ID = "1mlQhFbyC5Ijp_s9YaH2hboujPr0ByOPLf23NPQz068g";
+const SHEET_GID = "1958895068";
+const PARAMS = new URLSearchParams(location.search);
+// Optional: "Publish to web" CSV link (most reliable). Leave empty if not used.
+const PUBLISHED_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTbhZbvnC_lFE-wBpvB0lDy9T2Vq9VqHpb6pHpwvsu3gYKyCxs_gafUzmeaG6qpScq4k9cqtmGGB9io/pub?gid=1958895068&single=true&output=csv";
+// Tried in order until one works
+const DATA_URLS = PARAMS.get("src") ? [PARAMS.get("src")] : [
+  PUBLISHED_CSV_URL,
+  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${SHEET_GID}`,
+  `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${SHEET_GID}`
+].filter(Boolean);
+
+async function fetchCSV(){
+  const errors = [];
+  for (const url of DATA_URLS){
+    try {
+      const res = await fetch(url, {cache:"no-store"});
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const text = await res.text();
+      if (text.trim().startsWith("<")) throw new Error("received a web page instead of CSV (is the sheet shared?)");
+      return text;
+    } catch (e){
+      console.warn("Source failed:", url, e);
+      errors.push(e.message);
+    }
+  }
+  throw new Error("All data sources failed: " + errors.join(" | "));
+}
+
+const COLORS = ["#6b4226","#c08552","#2a9d8f","#e9c46a","#264653","#e76f51","#8ab17d","#b56576"];
+let ALL = [];
+const charts = {};
+
+// ===== Helpers =====
+const money = v => "$" + v.toLocaleString("en-US",{minimumFractionDigits:0,maximumFractionDigits:0});
+const money2 = v => "$" + v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const num = v => v.toLocaleString("en-US");
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const ym = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const ymLabel = k => { const [y,m] = k.split("-"); return `${MONTHS[+m-1]} ${y.slice(2)}`; };
+
+function parseCSV(text){
+  const rows = []; let row = [], field = "", q = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (q){
+      if (c === '"'){ if (text[i+1] === '"'){ field += '"'; i++; } else q = false; }
+      else field += c;
+    } else if (c === '"') q = true;
+    else if (c === ","){ row.push(field); field = ""; }
+    else if (c === "\n"){ row.push(field); rows.push(row); row = []; field = ""; }
+    else if (c !== "\r") field += c;
+  }
+  if (field !== "" || row.length){ row.push(field); rows.push(row); }
+  return rows;
+}
+
+function toNumber(s){
+  if (s == null) return 0;
+  const n = parseFloat(String(s).replace(/[^0-9.\-]/g,""));
+  return isNaN(n) ? 0 : n;
+}
+
+// Accepts "2025-12-01 07:23", "2025-12-01T07:23:00", "12/1/2025 7:23:00"
+function toDate(s){
+  s = String(s || "").trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (m) return new Date(+m[1], +m[2]-1, +m[3], +(m[4]||0), +(m[5]||0));
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (m) return new Date(+m[3], +m[1]-1, +m[2], +(m[4]||0), +(m[5]||0));
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+
+// ===== Data loading =====
+async function loadData(){
+  showOverlay("Loading live data from Google Sheets…");
+  try {
+    const text = await fetchCSV();
+    const rows = parseCSV(text);
+    const head = rows.shift().map(h => h.trim().toLowerCase());
+    const col = name => {
+      const i = head.indexOf(name);
+      if (i < 0) throw new Error(`Column "${name}" not found in the sheet.`);
+      return i;
+    };
+    const iId = col("order id"), iDate = col("date"), iBr = col("branch"), iPr = col("product"),
+          iCat = col("category"), iQty = col("quantity"), iTot = col("total"), iPay = col("payment");
+    let skipped = 0;
+    ALL = rows.filter(r => r.length > 1 && r[iId]).map(r => {
+      const d = toDate(r[iDate]);
+      if (!d){ skipped++; return null; }
+      return { id:r[iId], date:d, branch:r[iBr], product:r[iPr], category:r[iCat],
+               qty:toNumber(r[iQty]), total:toNumber(r[iTot]), payment:r[iPay] };
+    }).filter(Boolean).sort((a,b) => a.date - b.date);
+    if (skipped) console.warn(`${skipped} rows skipped: unreadable date.`);
+    if (!ALL.length) throw new Error("No rows could be read from the sheet.");
+
+    fillSelect("fBranch", [...new Set(ALL.map(r => r.branch))].sort(), "All branches");
+    fillSelect("fCategory", [...new Set(ALL.map(r => r.category))].sort(), "All categories");
+    const minD = ymd(ALL[0].date), maxD = ymd(ALL[ALL.length-1].date);
+    ["fFrom","fTo"].forEach(id => { const el = document.getElementById(id); el.min = minD; el.max = maxD; });
+    if (!fFrom.value) fFrom.value = minD;
+    if (!fTo.value) fTo.value = maxD;
+
+    document.getElementById("lastUpdated").textContent =
+      `${num(ALL.length)} rows · updated ${new Date().toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})}`;
+    render();
+    hideOverlay();
+  } catch (err){
+    console.error(err);
+    showOverlay(`<div class="error"><b>Could not load data.</b><br>${err.message}<br><br>
+      <button class="reset" onclick="loadData()">Try again</button></div>`, true);
+  }
+}
+
+function fillSelect(id, values, allLabel){
+  const el = document.getElementById(id), cur = el.value;
+  el.innerHTML = `<option value="">${allLabel}</option>` + values.map(v => `<option>${v}</option>`).join("");
+  if (values.includes(cur)) el.value = cur;
+}
+
+// ===== Filtering & rendering =====
+function filtered(){
+  const b = fBranch.value, c = fCategory.value;
+  const from = fFrom.value ? new Date(fFrom.value + "T00:00:00") : null;
+  const to = fTo.value ? new Date(fTo.value + "T23:59:59") : null;
+  return ALL.filter(r => (!b || r.branch === b) && (!c || r.category === c) &&
+                         (!from || r.date >= from) && (!to || r.date <= to));
+}
+
+function sumBy(rows, keyFn, valFn = r => r.total){
+  const m = new Map();
+  rows.forEach(r => { const k = keyFn(r); m.set(k, (m.get(k) || 0) + valFn(r)); });
+  return m;
+}
+
+function render(){
+  const rows = filtered();
+  const revenue = rows.reduce((s,r) => s + r.total, 0);
+  const items = rows.reduce((s,r) => s + r.qty, 0);
+  const days = new Set(rows.map(r => ymd(r.date))).size || 1;
+
+  kRevenue.textContent = money(revenue);
+  kRevenueHint.textContent = `${money(revenue/days)} per day`;
+  kOrders.textContent = num(rows.length);
+  kOrdersHint.textContent = `${(rows.length/days).toFixed(1)} per day`;
+  kAov.textContent = rows.length ? money2(revenue/rows.length) : "-";
+  kItems.textContent = num(items);
+  kItemsHint.textContent = rows.length ? `${(items/rows.length).toFixed(2)} items per order` : "";
+  const byProdQty = [...sumBy(rows, r => r.product, r => r.qty)].sort((a,b) => b[1]-a[1]);
+  kTop.textContent = byProdQty.length ? byProdQty[0][0] : "-";
+  kTopHint.textContent = byProdQty.length ? `${num(byProdQty[0][1])} sold` : "";
+
+  // Monthly revenue by branch
+  const monthKeys = [...new Set(rows.map(r => ym(r.date)))].sort();
+  const branches = [...new Set(rows.map(r => r.branch))].sort();
+  drawChart("chMonthly", "line", {
+    labels: monthKeys.map(ymLabel),
+    datasets: branches.map((b,i) => {
+      const m = sumBy(rows.filter(r => r.branch === b), r => ym(r.date));
+      return { label:b, data:monthKeys.map(k => +(m.get(k)||0).toFixed(2)),
+               borderColor:COLORS[i], backgroundColor:COLORS[i], tension:.3, pointRadius:3 };
+    })
+  }, { scales:{ y:{ beginAtZero:true, ticks:{ callback:v => "$"+num(v) } } } });
+
+  // Branch share
+  const byBranch = sumBy(rows, r => r.branch);
+  drawChart("chBranch", "doughnut", {
+    labels: [...byBranch.keys()],
+    datasets: [{ data:[...byBranch.values()].map(v => +v.toFixed(2)), backgroundColor:COLORS }]
+  }, { cutout:"60%" });
+
+  // Top products
+  const byProd = [...sumBy(rows, r => r.product)].sort((a,b) => b[1]-a[1]).slice(0,8);
+  drawChart("chProducts", "bar", {
+    labels: byProd.map(p => p[0]),
+    datasets: [{ label:"Revenue", data:byProd.map(p => +p[1].toFixed(2)), backgroundColor:COLORS[1] }]
+  }, { indexAxis:"y", plugins:{ legend:{ display:false } }, scales:{ x:{ ticks:{ callback:v => "$"+num(v) } } } });
+
+  // Orders by hour
+  const hours = Array.from({length:24}, (_,h) => h);
+  const byHour = sumBy(rows, r => r.date.getHours(), () => 1);
+  const usedHours = hours.filter(h => byHour.has(h));
+  drawChart("chHours", "bar", {
+    labels: usedHours.map(h => `${String(h).padStart(2,"0")}:00`),
+    datasets: [{ label:"Orders", data:usedHours.map(h => byHour.get(h)), backgroundColor:COLORS[2] }]
+  }, { plugins:{ legend:{ display:false } } });
+
+  // Payment methods
+  const byPay = sumBy(rows, r => r.payment, () => 1);
+  drawChart("chPayment", "pie", {
+    labels: [...byPay.keys()],
+    datasets: [{ data:[...byPay.values()], backgroundColor:[COLORS[4],COLORS[3],COLORS[5]] }]
+  });
+
+  // Category by month (stacked)
+  const cats = [...new Set(rows.map(r => r.category))].sort();
+  drawChart("chCategory", "bar", {
+    labels: monthKeys.map(ymLabel),
+    datasets: cats.map((c,i) => {
+      const m = sumBy(rows.filter(r => r.category === c), r => ym(r.date));
+      return { label:c, data:monthKeys.map(k => +(m.get(k)||0).toFixed(2)), backgroundColor:COLORS[i+2] };
+    })
+  }, { scales:{ x:{ stacked:true }, y:{ stacked:true, ticks:{ callback:v => "$"+num(v) } } } });
+
+  // Latest orders
+  tblBody.innerHTML = rows.slice(-15).reverse().map(r => `
+    <tr><td>${r.id}</td><td>${ymd(r.date)} ${String(r.date.getHours()).padStart(2,"0")}:${String(r.date.getMinutes()).padStart(2,"0")}</td>
+    <td>${r.branch}</td><td>${r.product}</td><td>${r.category}</td>
+    <td class="num">${r.qty}</td><td class="num">${money2(r.total)}</td><td>${r.payment}</td></tr>`).join("")
+    || `<tr><td colspan="8" style="text-align:center;color:var(--muted)">No orders match the filters.</td></tr>`;
+}
+
+function drawChart(id, type, data, extra = {}){
+  if (charts[id]) charts[id].destroy();
+  const base = { responsive:true, maintainAspectRatio:false, animation:{ duration:400 },
+                 plugins:{ legend:{ position:"bottom", labels:{ boxWidth:12 } } } };
+  const opts = Object.assign({}, base, extra);
+  opts.plugins = Object.assign({}, base.plugins, extra.plugins || {});
+  charts[id] = new Chart(document.getElementById(id), { type, data, options:opts });
+}
+
+function showOverlay(html, isHtml){
+  overlay.style.display = "flex";
+  overlay.innerHTML = isHtml ? html : `<div class="spinner"></div><div>${html}</div>`;
+}
+function hideOverlay(){ overlay.style.display = "none"; }
+
+// ===== Events =====
+["fBranch","fCategory","fFrom","fTo"].forEach(id => document.getElementById(id).addEventListener("change", render));
+resetBtn.addEventListener("click", () => {
+  fBranch.value = ""; fCategory.value = "";
+  fFrom.value = fFrom.min; fTo.value = fTo.max;
+  render();
+});
+refreshBtn.addEventListener("click", loadData);
+
+loadData();
+</script>
+</body>
+</html>
